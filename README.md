@@ -1,7 +1,7 @@
-# undisk
+# Welcome to undisk: your one stop extraction / adf2dms / dms2adf solution
 
-`undisk` - inspect and unpack Amiga disk images, **`.adf` and `.dms`**, from one
-command-line tool.
+`undisk` - inspect, unpack & convert Amiga disk images, **`.adf` and
+`.dms`**, from one command-line tool.
 
 ```
 undisk info <image>              show image/volume information
@@ -38,7 +38,9 @@ d         s
 $ undisk x mydisk.dms out/       # extracts all volumes into out/<volname>/
 ```
 
-## HEAVY1 / HEAVY2 compression
+## Finally the HEAVY1 / HEAVY2 compression
+
+undisk supports the famous HEAVY compression used by the original DMS tool.
 
 ```
 undisk adf2dms --heavy1 input.adf output.dms
@@ -78,6 +80,9 @@ python3 tests/deep_roundtrip.py --undisk build/undisk --xdms /path/to/xdms
 undisk verifies all 80–84 cylinders. Upstream xDMS 1.3.2 only writes
 disk tracks 0–79, so the independent decoder check compares that range.
 See `docs/dms-format.txt` for the format and the adaptive-tree details.
+
+Some emulators (notably my patched cracker-uae) support extended (>79)
+tracks, and undisk does too.
 
 ## Manual
 
@@ -121,8 +126,8 @@ ADFlib/        vendored ADFlib (kept close to upstream so it can be
   library stays LGPL-2.1.
 * **xDMS** - DMS decompression code by Andre Rodrigues de la Rocha
   (**public domain**), as vendored in FS-UAE/WinUAE `archivers/dms`.
-* DMS format reverse engineering credit: the original *DiskMasher* by
-  Paul Kranenburg (etc.).  `undisk` only reads.
+* DMS format credit: the original *DiskMasher System* (DMS).  `undisk`
+  both reads and writes it; the writer is our own implementation.
 
 ## Notes
 
