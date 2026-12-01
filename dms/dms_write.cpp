@@ -30,7 +30,7 @@
 #include "dms_deep.h"
 #include "dms_heavy.h"
 
-/* RLE packer per track - SIMPLE cmode 1. See docs/dms-format.txt
+/* RLE packer per track - SIMPLE cmode 1. See txt/dms-format.txt
  * (FUN_00224a20 of DMS 1.11).  Escape byte 0x90:
  *   byte                       -> byte                (literals)
  *   [0x90] run==1
@@ -117,7 +117,7 @@ static unsigned rle_pack_track(const unsigned char *src, unsigned srclen,
  * The decoder keeps the dictionary across tracks (text[] + text_loc
  * survive, loc is initialised to 251 = 0xFB at archive start and gets
  * +5 after each track) - the encoder must mirror that state exactly.
- * See docs/dms-format.txt.
+ * See txt/dms-format.txt.
  * ------------------------------------------------------------------ */
 #define QWINDOW 256
 

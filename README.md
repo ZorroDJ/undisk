@@ -79,7 +79,8 @@ python3 tests/deep_roundtrip.py --undisk build/undisk --xdms /path/to/xdms
 
 undisk verifies all 80–84 cylinders. Upstream xDMS 1.3.2 only writes
 disk tracks 0–79, so the independent decoder check compares that range.
-See `docs/dms-format.txt` for the format and the adaptive-tree details.
+See `txt/dms-format.txt` for the format and the adaptive-tree details
+(note: the in-tree documentation under `txt/` is in Italian only).
 
 Some emulators (notably my patched cracker-uae) support extended (>79)
 tracks, and undisk does too.
@@ -111,6 +112,7 @@ dms/           xDMS decompactor (public domain), plus dms_compat.h -
                xDMS code stands alone
 ADFlib/        vendored ADFlib (kept close to upstream so it can be
                updated from https://github.com/adflib/ADFlib)
+txt/           in-depth documentation, written in Italian only
 ```
 
 ## Credits & licenses

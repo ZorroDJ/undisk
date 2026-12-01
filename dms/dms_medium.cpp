@@ -6,7 +6,7 @@
  * Our own encoder (written from the format spec, no transliteration of the
  * 68k DMS 1.11 code).  Token format is the one decoded by dms/u_medium.cpp
  * (xDMS, public domain) and cross-checked against the DMS 1.11 disassembly
- * (see docs/dms-format.txt).
+ * (see txt/dms-format.txt).
  *
  * Two-stage scheme, identical in shape to QUICK:
  *   encoder: track bytes --RLE--> mid --MEDIUM LZ--> stored

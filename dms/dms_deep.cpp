@@ -5,7 +5,7 @@
  *
  * Our own encoder written from the format spec.  The DEEP token format is
  * the one decoded by dms/u_deep.cpp (xDMS, public domain) and verified
- * against the DMS 1.11 format (see docs/dms-format.txt):
+ * against the DMS 1.11 format (see txt/dms-format.txt):
  *
  *   - adaptive Huffman tree over symbols 0..N_CHAR-1
  *     (N_CHAR = 256 - 2 + 60 = 314): symbol < 256 is a literal,
