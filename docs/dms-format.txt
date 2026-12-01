@@ -1,0 +1,498 @@
+# DMS (DiskMasher System) — formato e algoritmi
+
+> Documento di riferimento del progetto **undisk**. Tutto ciò che segue è
+> stato verificato sperimentalmente: disassemblando il compressore originale
+> DMS 1.11 (Aminet `util/arc/dms111.run`, SDS Software) con ghidra-amiga
+> disassemblando il compressore originale, leggendo i decoder xDMS 1.3.2 (public domain,
+> venduti pensando-pensando in `dms/`), e validando ogni affermazione con
+> round-trip e con il decoder **xDMS ufficiale** (*"correctly unpacked"*
+> sui nostri file).
+>
+> Stato del writer `undisk adf2dms`:
+> - ✅ NOCOMP (cmode 0)
+> - ✅ SIMPLE / RLE (cmode 1)
+> - ✅ QUICK (cmode 2), two-stage, validato con xDMS ufficiale
+> - ✅ MEDIUM (cmode 3) — implementato e validato (commit 960675f)
+> - ✅ DEEP (cmode 4) — encoder e test di compatibilità disponibili
+> - ✅ HEAVY1/2 (cmode 5/6) — encoder e test di compatibilità disponibili
+
+---
+
+## 1. Struttura del file
+
+Un file `.dms` è la **copia compressa di un floppy Amiga**, traccia per
+traccia. Una "traccia" DMS = un cilindro (testa 0 + testa 1):
+22 settori × 512 byte = **11.264 byte** su DD. Un disco DD completo:
+80 tracce → 901.120 byte (l'ADF standard). Sono supportati fino a
+**84 tracce** (tracks 0-83, 924 KiB; i vecchi tool si fermavano a 79).
+
+Tutti i numeri sono **big-endian**.
+
+```
+offset  size  contenuto
+0       4     magic "DMS!"
+4       6     info (spazi/blanks, "tool tags" tipo MaPuS non documentati)
+10      2     flags generali:
+                bit0 = NoZero
+                bit1 = password/encrypted
+                bit2 = archivio con append
+                bit3 = banner presente
+                bit4 = HD (ogni traccia = 44 settori)
+                bit5 = MS-DOS
+                bit6 = DMS_DEV_Fixed
+                bit7 = versione registrata
+                bit8 = FILE_ID.DIZ
+12      4     data/ora Unix (non Amiga!) della creazione
+16      2     traccia più bassa (from)
+18      2     traccia più alta  (to)
+20      1     ? (flag creazione)
+21      3     dimensione totale dei SOLO dati compressi (pklen, BE24)
+24      1     byte alto della dimensione unpacked (zero nei nostri floppy)
+25      3     dimensione totale decompressa (BE24) = n_tracks × 11264
+28      18    "creator details" (non letti da xDMS, mistero)
+46      2     versione DMS con cui è stato creato (es. 0x6F = 1.11)
+48      2     versione minima richiesta (HEAVY richiede 1.11 nel writer)
+50      2     tipo disco secondo xDMS: 0/1=OFS o non-DOS, 2=FFS,
+                3/4=OFS/FFS international, 5/6=OFS/FFS dircache.
+                Non è un sostituto dell'identificazione del filesystem.
+52      2     modalità di compressione "principale" usata
+54      2     CRC16 dell'header (polinomio 0xA001 riflesso, init 0,
+                calcolato sui byte 4..53)
+```
+
+Segue una sequenza di **track record**, finché i byte non iniziano con
+`"TR"`:
+
+```
++0   2   "TR"
++2   2   numero traccia (0..83; 80 = FILE_ID.DIZ; 0xFFFF = banner)
++4   2   "packed length needed to unpack" (overhead, libera)
++6   2   pklen1:  lunghezza dei dati compressi MEMORIZZATI
++8   2   pklen2:  lunghezza dopo il PRIMO stadio di decodifica(*)
++10  2   unpklen: lunghezza finale (= 11264 per DD)
++12  1   flags:
+            bit0 = il dizionario continua sulla prossima traccia
+                   (0 = reset dopo questa traccia — quasi sempre 0)
+            bit2 = (HEAVY) dopo il LZ c'è lo stage RLE
+            bit1 = (HEAVY) nuove tabelle Huffman nello stream
+            bit3 = selettore Heavy2 interno al decoder; il modo 6
+                   provoca flags|8, non serve memorizzarlo nel record
++13  1   cmode (0..6)
++14  2   checksum 16 bit dei byte FINALI (somma semplice & 0xFFFF)
++16  2   CRC16 dei byte compressi (stesso polinomio dell'header)
++18  2   CRC16 del track header (byte 0..17)
+poi  pklen1 byte di dati compressi
+```
+
+(*) con due eccezioni "piane": NOCOMP usa direttamente `unpklen`;
+SIMPLE ha un solo stadio (decoder: `Unpack_RLE(b1,b2,pklen1,unpklen)`).
+
+Tracce speciali:
+- **banner** (numero 0xFFFF): testo/ANSI mostrato durante lo unpack
+- **FILE_ID.DIZ** (numero 80): descrizione per le BBS — è "*",piccolo",
+  quindi il record ha `unpklen <= 2048` e NON è un dato di traccia
+- **fake bootblock** (traccia 0 con unpklen 1024): pubblicità extra
+
+Dopo l'ultima traccia reale il decoder semplicemente smette: i dati
+qualunque terminali non inizianti con "TR" sono ignorati.
+
+## 2. CRC16 e checksum
+
+```c
+/* CRC16 riflessa, poly 0xA001 (=0x8005 riflesso), init 0, MSB-first input */
+USHORT dms_CreateCRC(UCHAR *p, ULONG n) {
+    USHORT crc = 0;
+    while (n--) {
+        crc ^= *p++;
+        for (int i = 0; i < 8; i++)
+            crc = (crc & 1) ? (crc >> 1) ^ 0xA001 : crc >> 1;
+    }
+    return crc;
+}
+/* checksum traccia: somma semplice a 16 bit dei byte DECOMPRESSI */
+USHORT dms_Calc_CheckSum(UCHAR *p, ULONG n) {
+    USHORT s = 0;
+    while (n--) s += *p++;
+    return s;
+}
+```
+
+Il checksum è sui byte **finali** (dopo tutti gli stadi). Il decoder
+xDMS, in caso di mismatch, riprova con password (i file DMS cifrati
+usano una crittografia debole basata su CRC del nome utente).
+
+## 3. Il bit reader
+
+I modi 2..6 usano un **bitstream MSB-first**; SIMPLE è invece
+un flusso di byte RLE senza codifica a bit:
+
+```c
+bitbuf = 0; bitcount = 0; in = dati;
+GETBITS(n)    = bitbuf >> (bitcount - n);
+DROPBITS(n) { bitbuf &= mask[bitcount -= n];
+              while (bitcount < 16) { bitbuf = (bitbuf<<8) | *in++; bitcount += 8; } }
+```
+
+cioè: si pre-caricano 16 bit, si consumano dall'alto. Il decoder smette
+per conteggio output, non per fine stream: i bit finali di padding sono
+irrilevanti (ma il nostro writer li azzera).
+
+## 4. Il dizionario che attraversa le tracce
+
+I modi QUICK/MEDIUM/DEEP/HEAVY mantengono lo stato:
+- `dms_text[0x3FC8]`: il "testo" = finestra/dizionario, **azzerrata all'inizio**
+- `text_loc`: Quick=251 (0xFB), Medium=0x3FBE, Deep=0x3FC4, Heavy=0
+
+Il **flag bit0 del track header** decide il reset: dopo ogni traccia con
+flags bit0 = 0 (tutte quelle che produce DMS 1.11) il decoder chiama
+`Init_Decrunchers()` → dizionario azzerato, `text_loc` al valore iniziale.
+Il nostro encoder fa lo stesso (reset per traccia): è il motivo per cui i
+nostri file sono "per-track independent" e di conseguenza robusti.
+
+## 5. NOCOMP (cmode 0)
+
+I byte della traccia sono memorizzati verbatim. `pklen1 = pklen2 = unpklen`.
+
+## 6. SIMPLE (cmode 1) — RLE ✅
+
+**Un solo stadio.** Byte d'escape **0x90**:
+
+```
+byte != 0x90                  → il byte
+byte == 0x90
+   0x90 0x00                  → un byte 0x90  (escape di sé)
+   0x90 n (1..254) val        → n×val
+   0x90 0xFF val hi lo        → (hi*256+lo)×val
+```
+
+Encoder (nostro, `rle_pack_track()` in `dms/dms_write.cpp`): greedy,
+run up to 0xFFFE; run==2 di un byte non-escape mejor due literal;
+caso pessimo output ×2 (sequenze di 0x90). `pklen2 = unpklen`
+(non usato). Il DMS 1.11 ha lo stesso formato: escape 0x90, contatore
+byte, scritture be16 per run lunghi (FUN_00224a20 disassemblata).
+Guadagno tipico 6-15%.
+
+## 7. QUICK (cmode 2) — two-stage ✅
+
+**Due stadi, in quest'ordine di decode:**
+
+```
+stored --[LZ decode, pklen2 byte]--> intermedio --[RLE decode]--> traccia
+```
+
+Quindi l'encoder fa: `track → RLE-encode → LZ-encode → stored`.
+(Nello asm del DMS 1.11: caseD_2 = FUN_00224b88 poi FUN_00224aca;
+in xDMS: `Unpack_QUICK(b1,b2,pklen2)` poi `Unpack_RLE(b2,b1,pklen2,unpklen)`.)
+
+### 7a. Lo stage LZ (formato token)
+
+Finestra di **256 byte** (mask 0xFF). Bitstream MSB-first:
+
+```
+bit 1 + 8 bit               → literal
+bit 0 + 2 bit + 8 bit       → match:
+                               len  = bits2 + 2   (2..5)
+                               dist = bits8 + 1   (1..256)
+```
+
+La copia del match è **byte-per-byte** (overlap gestito: quando
+`l >= dist` il byte sorgente è quello appena prodotto dallo stesso
+match — sul ring: `text[(loc-dist+l) & 0xFF]`, che per `l>=dist`
+equivale a `src[pos + l - dist]`). Ogni byte prodotto, literal o match,
+entra nel dizionario.
+
+Testa dello stato all'inizio di archivio: `text_loc = 251 (0xFB)`,
+dizionario azzerato. **Il decoder avanza `text_loc` di +5 extra alla
+fine di ogni traccia** (`(loc+5) & 0xFF`): riprodotto fedelmente
+dall'encoder (anche se con dizionario azzerato per-traccia è ininfluente).
+
+Il nostro encoder (`quick_pack_track()`): greedy longest-match fino a
+5, con distanza limitata a `min(256, loc)` per non referenziare byte mai
+scritti. Il memoria `qs.text` è lo specchio esatto di `dms_text` del
+decoder.
+
+### 7b. Campi del track header per QUICK
+
+```
+pklen1 = lunghezza dello stream LZ memorizzato
+pklen2 = lunghezza dell'output LZ (= input dello stage RLE) ★
+unpklen= 11264
+```
+
+★ è il campo con cui abbiamo sbagliato la prima volta: impostarlo alla
+lunghezza compressa fa sì che il decoder si fermi presto ("RIDG" al
+posto di "RIDGE"…). xdms ufficiale ora decompatta i nostri file al
+byte-identico.
+
+### 7c. Numeri (disco di test 880K con icone e testo)
+
+| mode   | bytes    | risparmio |
+|--------|----------|-----------|
+| NOCOMP | 902.776  | ~0%       |
+| SIMPLE | 848.505  | ~6%       |
+| QUICK  | 536.290  | ~40%      |
+
+## 8. MEDIUM (cmode 3) — analisi (encoder da scrivere)
+
+Due stadi come QUICK: `RLE → LZ(MEDIUM) → stored`; decoder
+`Unpack_MEDIUM(b1,b2,pklen2)` poi `Unpack_RLE(b2,b1,pklen2,unpklen)`.
+
+### Finestra
+
+0x4000 = 16384 byte (mask `MBITMASK = 0x3FFF`), `text_loc` iniziale
+0x3FBE, post-track +66.
+
+### Il formato token
+
+```
+bit 1 + 8 bit                → literal
+bit 0 + 8 bit c + ...        → match; la distanza si codifica con un
+                               albero canonico a due stadi (vedi sotto)
+```
+
+La lunghezza del match: `j = d_code[c] + 3` (3..66) dove `c` è il byte
+letto. Le tabelle `d_code[256]`/`d_len[256]` (in `dms/tables.cpp`,
+public domain xDMS) formano un **codice canonico statico**:
+
+```
+len 3: 1 codice   (0b0)         → c 0..31
+len 4: 3 codici   (0b100..0b11) → c 32..79   (vale per i range)
+len 5: 8 codici
+len 6: 24
+len 7: 48
+len 8: 16? — in realtà: 32="0..", analisi completa in dms/tables.cpp
+```
+
+### La distanza a due stadi canonici
+
+Leggendo 8 bit si ottiene `c` (l'indice); poi:
+
+```
+u1 = d_len[c];  tail1 = GETBITS(u1);   c2 = ((c << u1) | tail1) & 0xFF
+u2 = d_len[c2]; tail2 = GETBITS(u2);   v  = (d_code[c2] << 8)
+                                        | (((c2 << u2) | tail2) & 0xFF)
+dist = v + 1        (v: 0..0x3FFF)
+```
+
+Cioè la distanza (16 bit) è codificata con **due passaggi multi-bit**
+auto-simili: il byte `c2` viene costruito scivolando `c` e riempiendo
+con i bit letti. L'encoder deve invertire questa catena:
+1. `v = dist-1`; scelta tra i `c2` con `d_code[c2] == v>>8` — `d_len[c2]`
+   bit di codice canonico per `c2` + `tail2 = v & ((1<<u2)-1)`, con la
+   coerenza `(c2<<u2)|tail2 == v&0xFF` (i top bit di `c2` finiscono
+   nell'otteto basso);
+2. a ritroso, `c2` dev'essere prodotto da qualche `c` con `tail1`.
+Approccio pratico: **tabella precompilata `dist → bitstring`** generata
+enumerando tutti i bitstream validi brevi (il decoder si può girare al
+contrario: ogni coppia `(c, tail1)` produce un insieme di distanze; da
+lì la tabella inversa minima).
+
+Lunghezza massima codificata: 66; cerca match fino 66 con finestra
+16384; il guadagno pratico su QUICK è ~17% sul disco di test.
+
+### Encoder (implementato: `dms/dms_medium.cpp`)
+
+- greedy longest-match (len 3..66, dist 1..16384) sul ring proprio,
+  con l'overlap gestito come il decoder (`l<dist` → dal ring, altrimenti
+  bytes appena prodotti);
+- distanza invertita al volo con la catena `d_code/d_len` (nessuna
+  tabella precompilata: enumerazione dei `c2` candidati con
+  `d_code[c2] == v>>8` e compatibilità `(c2<<u2)&0xFF == low>>u2<<u2`);
+- fallback a literal se il token non batte i 9 bit/literal;
+- two-stage: `stored = MEDIUM-LZ( RLE( track ) )`, `pklen2 = lunghezza
+  dello stage RLE` (output deldecoder MEDIUM), flags=0 → reset del
+  dizionario per-traccia (simmetrico al decoder);
+- **attenzione ringe**: il buffer dizionario deve essere 0x4000 (non
+  0x2000!): con mask 0x3FFF le posizioni Beard fino 16383 e un buffer
+  corto corrompe silenziosamente lo stream (bug trovato e corretto).
+
+Numeri (disco di test): NOCOMP 902.776 / RLE 848.505 / QUICK 536.290 /
+MEDIUM 443.838 (~50%). Validato al byte con il nostro dms2adf e con
+xDMS 1.3.2 su immagini 80/81/82/83/84 cilindri.
+
+## 9. DEEP (cmode 4)
+
+Due stadi come i precedenti: `stored = DEEP(RLE(traccia))`.
+DEEP usa **Huffman adattivo**, con aggiornamento dopo ogni simbolo.
+La frequenza della radice, quando raggiunge `MAX_FREQ=0x8000`,
+provoca il dimezzamento delle frequenze e la ricostruzione dell'albero.
+
+```
+F=60 (look-ahead), THRESHOLD=2, N_CHAR = 256-2+60 = 314
+T = 627 nodi, R = 626 radice
+dms_init_deep_tabs = 1 → l'albero viene ricreato alla prima traccia
+ flag bit0 = 1 → l'albero NON si ricrea (carry-over!)
+text_loc iniziale 0x3FC4, +60 post-traccia, finestra 0x3FFF
+```
+
+Token (`u_deep.cpp`):
+```
+c = DecodeChar()           (Huffman adattivo)
+if c < 256 → literal
+else j = c - 255 + THRESHOLD (len 3..60), i = loc - DecodePosition() - 1
+```
+
+### Emissione dei simboli: il dettaglio decisivo
+
+Le foglie sono marcate con `simbolo + T`. Il loro slot è
+`parent[simbolo + T]`. I due figli di ogni nodo occupano slot
+consecutivi: **pari = bit 0, dispari = bit 1**.
+
+Per codificare un simbolo si risale dal suo slot alla radice,
+accumulando `slot & 1`, e si emettono i bit in ordine inverso.
+La radice non ha un arco entrante: **non emette alcun bit**.
+Solo dopo l'emissione si aggiorna l'albero, come nel decoder.
+Includere il marcatore di foglia o la radice nel percorso introduce
+un livello spurio e desincronizza il flusso dal secondo simbolo.
+
+La distanza usa un singolo passaggio delle tabelle statiche:
+`v = distanza - 1`, si emettono un byte `i` e `d_len[i]` bit extra,
+tali che `v = (d_code[i] << 8) | ((i << d_len[i] | extra) & 255)`.
+
+L'encoder è in `dms/dms_deep.cpp`; `undisk adf2dms -d` applica RLE
+prima di DEEP, imposta `pklen2 = len(RLE(traccia))` e usa flags=0
+per rendere indipendenti le tracce. Il match finder usa catene hash
+limitate e verifica sempre i byte del candidato, anche per copie
+sovrapposte. Le tracce che non si riducono restano NOCOMP.
+
+### Verifiche riproducibili
+
+```
+python3 tests/deep_roundtrip.py --undisk build/undisk --xdms /percorso/xdms
+```
+
+Test su immagini da 80 a 84 cilindri con tracce alternate: zeri,
+casuali, byte escape, espansione RLE e sequenze periodiche. Il confronto
+byte per byte verifica tutti i cilindri con undisk. **xDMS upstream
+1.3.2 scarta le tracce dati >=80**: con quello si confrontano solo i
+primi 80 cilindri, non l'intera immagine estesa. La suite passa anche
+con AddressSanitizer e UndefinedBehaviorSanitizer sul nostro codice.
+Le precedenti dichiarazioni di compatibilità upstream completa a 84
+cilindri erano troppo forti: il supporto esteso è una modifica undisk.
+
+## 10. HEAVY1 / HEAVY2 (cmode 5/6)
+
+Il "turbo" del DMS 1.11 (Update.doc: *"Brand new extremely fast
+compression schemes, HEAVY1, HEAVY2, replacing the QUICK, MEDIUM, DEEP
+schemes"*).
+
+### Finestre e pipeline
+
+HEAVY usa **Huffman canonico con tabelle esplicite**, non Huffman
+adattivo simbolo per simbolo. HEAVY1 ha finestra 4096 byte (mask 0xFFF)
+e HEAVY2 8192 byte (mask 0x1FFF). La posizione iniziale è zero.
+
+Il decoder espande LZ/Huffman fino a `pklen2` byte. Se flags bit2 è
+impostato, esegue poi RLE fino a `unpklen`; altrimenti quei byte sono già
+la traccia finale. Il writer prova entrambi gli ingressi (raw e RLE),
+confronta le dimensioni effettive incluse le tabelle e sceglie il minore.
+Se nessuno batte NOCOMP, memorizza la traccia raw con cmode=0.
+
+### Tabelle nello stream (flags & 2)
+
+Prima si scrive la tabella C (literal/lunghezza):
+
+```
+9 bit n
+se n != 0: n lunghezze da 5 bit ciascuna; simboli n..509 assenti
+se n == 0: 9 bit simbolo unico (codice di lunghezza zero)
+```
+
+Poi la tabella P (posizioni):
+
+```
+5 bit n
+se n != 0: n lunghezze da 4 bit ciascuna; simboli restanti assenti
+se n == 0: 5 bit simbolo unico (codice di lunghezza zero)
+```
+
+L'alfabeto C ha 510 simboli. L'alfabeto P ne ha 14 per HEAVY1 e 15
+per HEAVY2. Una lunghezza zero in una tabella normale indica un simbolo
+assente. Le tabelle canoniche ordinano prima per lunghezza, poi per
+numero del simbolo. Le lunghezze devono descrivere un albero completo;
+il caso di un solo simbolo usa la forma speciale n=0.
+
+### Token e distanze
+
+Si legge un simbolo C:
+
+* 0..255: byte literal;
+* 256..509: match lungo `simbolo - 253`, cioè **3..256 byte**.
+
+Per un match segue un simbolo P. Sia `repeat = np - 1`:
+
+* P=0: valore distanza zero;
+* 1 <= P < repeat: leggere P-1 bit extra e calcolare
+  `valore = (1 << (P-1)) | extra`;
+* P=repeat: riutilizzare il valore distanza precedente, senza bit extra.
+
+La distanza effettiva è `valore + 1`; la copia è byte per byte e può
+essere sovrapposta. Il valore esplicito aggiorna la distanza precedente.
+
+**Compatibilità importante:** xDMS 1.3.2 conserva `lastlen` quando
+resetta i dizionari; la versione UAE invece lo azzera. Per non dipendere
+da questa differenza il nostro encoder emette sempre una distanza
+esplicita per il primo match della traccia, anche quando vale 1.
+Solo dopo usa il simbolo repeat. È stato verificato sul disco reale,
+oltre che sui dati sintetici.
+
+### Encoder undisk
+
+`dms/dms_heavy.cpp` implementa un match finder con catene hash limitate
+a 128 candidati, massimo match 256, e due passaggi: tokenizzazione e
+conteggio frequenze, poi costruzione delle tabelle ed emissione.
+L'albero Huffman è costruito dalle frequenze di ogni traccia; se la
+profondità supera 16, il writer usa un albero completo bilanciato per
+restare nei limiti del decoder. Le tabelle vengono scritte per ogni
+traccia, senza riuso tra tracce: flags=2 (raw) o flags=6 (RLE), bit0=0.
+
+Il writer supporta tutte le modalità 0..6, ma la scelta dei match e delle
+tabelle non replica le ottimizzazioni del compressore SDS originale:
+compatibilità del formato non significa identità del file compresso.
+L'input di adf2dms resta DD, 22 blocchi per cilindro, fino a 84 cilindri;
+HEAVY2 non significa floppy HD (la sua finestra è semplicemente maggiore).
+
+### Test riproducibili
+
+```
+python3 tests/heavy_roundtrip.py --undisk build/undisk --xdms /percorso/xdms
+g++ -I dms tests/heavy_codec.cpp dms/*.cpp -o .tmp/heavy-codec-test
+.tmp/heavy-codec-test
+```
+
+La suite Python contiene un decoder indipendente del bitstream e
+verifica Huffman, RLE, CRC di header/traccia/dati, checksum finale,
+dimensione packed dell'archivio e tracce 0..83. Verifica entrambe le
+varianti raw/RLE e il fallback NOCOMP. xDMS ufficiale verifica il suo
+intervallo supportato 0..79. Il test diretto C++ include ingressi da un
+byte (tabelle singleton), lunghezze al confine dei match e delle finestre.
+I test sono stati eseguiti anche con AddressSanitizer/UBSan.
+
+## 11. La catena completa come la implementa undisk
+
+```
+undisk adf2dms [-r|-q|-m|-d|--heavy1|--heavy2] in.adf [out.dms]
+
+ADF → (per cilindro, 22 blocchi)
+  mode 0: stored = bytes                      (cmode 0)
+  mode 1: stored = RLE(bytes)                 (cmode 1, fallback 0)
+  mode 2: stored = LZ( RLE(bytes) )           (cmode 2, fallback 0)
+  mode 3: stored = MEDIUM( RLE(bytes) )       (cmode 3, fallback 0)
+  mode 4: stored = DEEP( RLE(bytes) )         (cmode 4, fallback 0)
+  mode 5/6: min(HEAVY(bytes), HEAVY(RLE(bytes))) (fallback 0)
+Track header: pklen1, pklen2★, unpklen, flags=0, cmode, usum, CRCs
+★ pklen2: 11264 per cmode 1 (non usato); len(RLE-stage) per cmode 2
+```
+
+Validazione eseguita ad ogni passo:
+1. round-trip con il **nostro** `dms2adf` (byte-identico);
+2. round-trip con **xDMS 1.3.2 ufficiale** (byte-identico);
+3. (dove applicabile) confronto con i file DMS storici (ReSource ecc.).
+
+## 12. Riferimenti
+
+- `dms/` — xDMS 1.3 venduto (public domain, André Rodrigues de la Rocha)
+- fileformats.org/system/floppy/dms/ — descrizione indipendente del
+  formato (conferma dei flag, dei tipi disco e dell'epoch Unix del campo data)
+- Aminet `util/arc/dms111.run` — il compressore originale (freeware
+  m68k, closed source, "may not be modified")

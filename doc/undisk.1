@@ -1,0 +1,143 @@
+.\" Copyright (c) Zorro DJ, Northern Italy
+.\" SPDX-License-Identifier: GPL-2.0-or-later
+.TH UNDISK 1 "Nov 2026"
+.SH NAME
+undisk \- inspect and unpack Amiga disk images (.adf and .dms)
+.SH SYNOPSIS
+.B undisk
+.B info
+.IR image
+.br
+.B undisk
+.B list
+.RB [ -c ]
+.IR image " [" volnum ]
+.br
+.B undisk
+.B xtract
+.RB [ x ]
+.IR image " [" outdir " [" volnum ]]
+.br
+.B undisk
+.B dms2adf
+.IR file.dms " [" output.adf ]
+.br
+.B undisk
+.B adf2dms
+.RB [ -r | -q | -m | -d | --heavy1 | --heavy2 ]
+.IR file.adf " [" output.dms ]
+.SH DESCRIPTION
+\fBundisk\fR is an unzip-like utility for Amiga disk images.
+It recognizes two physical image formats:
+.TP
+.I ADF
+Amiga Disk File: a raw, block-level dump of a floppy or hard-disk
+device, holding an Amiga filesystem (OFS, FFS, or variations).
+.TP
+.I DMS
+DiskMasher System: floppy tracks stored with per-track compression
+(plus checksums and, historically, optional encryption).
+.PP
+Images in \fIDMS\fR format are decompacted transparently into a
+temporary \fIADF\fR before any operation, so the same commands work
+for both without extra steps.  The temporary file is removed when
+the command completes.
+.SH COMMANDS
+.TP
+.B info \fIimage\fR
+Prints the physical geometry of the image (type, cylinders/heads/sectors,
+number of blocks) and one line per mounted volume: its name, filesystem
+type (OFS/FFS) and whether a boot block is present.
+.TP
+.B "list [-c] \fIimage\fR \fI[volnum]\fR"
+Recursively lists the contents of volume number \fIvolnum\fR (default 0).
+Directories are marked with \fBd\fR, files with their size in bytes.
+With \fB-c\fR, file comments (the OFS/FFS comment field, settable from
+AmigaDOS with \fBFILERead\fR/\fBFileNote\fR) are shown after a
+.RB `` ; ''.
+.TP
+.BR "xtract " (or "\fBx\fP")
+.B "         \fIimage\fR \fI[outdir]\fR \fI[volnum]\fR"
+Extracts every file of the volume into \fIoutdir\fR/\fI<volname>\fR
+(created if needed; default \fIoutdir\fR is the current directory),
+recreating the directory hierarchy.  Prints one line per extracted file.
+.TP
+.B dms2adf \fIfile.dms\fR \fI[output.adf]\fR
+Decompacts a DMS archive into a plain ADF image.  By default the output
+path is the input path with the extension replaced by \fB.adf\fR.
+.TP
+.B adf2dms \fIfile.adf\fR \fI[output.dms]\fR
+Packs a raw ADF image into a DMS archive.  By default the uncompressed
+("NOCOMP") track mode is used, readable by every DMS tool.  With
+.B -r
+each track is RLE-compressed ("SIMPLE" mode, escape byte 0x90,
+identical to the original DiskMasher 1.11 packer); with
+.B -q
+the stronger two-stage QUICK scheme is used (RLE followed by an LZ
+pass with a 256-byte window, matching the DMS token format decoded by
+xDMS and the original DiskMasher). With
+.B -m
+MEDIUM uses a 16 KiB window and matches up to 66 bytes. With
+.B -d
+DEEP uses RLE preprocessing, a 16 KiB LZ window (matches 3-60 bytes)
+and adaptive Huffman coding. Each DEEP track resets its tree and
+dictionary. Tracks that would not shrink are stored uncompressed.
+.PP
+.B --heavy1
+and
+.B --heavy2
+select HEAVY1 and HEAVY2 (modes 5 and 6): LZ matches of 3-256 bytes
+with canonical Huffman tables and 4 KiB / 8 KiB dictionaries respectively.
+For each track, both raw and RLE-preprocessed inputs are encoded; the
+smaller result is used. Tables are emitted explicitly for every track,
+and the dictionary is reset between tracks. NOCOMP is used when neither
+candidate reduces the track size. HEAVY2 does not mean an HD floppy:
+the writer currently accepts DD images (22 sectors per cylinder).
+Supports from 1 up to 84 cylinders (tracks 0-83), including the
+extended 81-84 track disks.
+.SH EXIT STATUS
+0 on success, 1 on error (unrecognized image, I/O failure, decompaction
+failure, no such volume).
+.SH EXAMPLES
+.nf
+.RS
+undisk info "ReSource v6.06 (1995) (Disc 1 of 3).dms"
+undisk list -c RobSmithDev2026.adf
+undisk x mygame.dms /tmp/unpacked
+undisk dms2adf mygame.dms mygame.adf
+undisk adf2dms --heavy2 mygame.adf mygame.dms
+.RE
+.fi
+.PP
+The second example lists a volume including file comments:
+a hidden message stored in the comment field is often missed by
+other tools.
+.SH NOTES
+Encryption of DMS archives (the rarely used \fIregistered\fR feature) is
+not handled; such images fail with error 16 (ERR_NOPASSWD).
+Hard-disk images (HDF) are recognized by content and their Volumes
+listed; only the volume selected is read.
+Floppy images of 81, 82, 83 and 84 cylinders ("extended tracks",
+\fI924\fR KiB for DD at 84 tracks) are fully supported both in ADF
+(with a small geometry extension to ADFlib's media table) and in DMS;
+classic DMS tools often stopped at track 79.
+.SH SEE ALSO
+.BR xdms (1),
+the ADFlib documentation and examples
+.UR https://github.com/adflib/ADFlib
+.UE .
+.SH AUTHORS
+.B undisk
+written for the undisk project.
+.PP
+ADF support is based on
+.B ADFlib
+by Tomasz Wolak and contributors (earlier work by Laurent Clevy),
+LGPL\-2.1-or-later.
+.PP
+DMS decompaction uses
+.B xDMS
+by Andre Rodrigues de la Rocha, public domain, as vendored in
+FS\-UAE/WinUAE.
+.SH LICENSE
+GPL\-2.0-or-later for this tool; ADFlib remains LGPL\-2.1.

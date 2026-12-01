@@ -1,0 +1,12 @@
+undisk - inspect and unpack Amiga disk images (.adf / .dms)
+Copyright (c) Zorro DJ, Northern Italy
+
+The undisk tool (src/, dms/dms_compat.h, dms/dms_write.*, dms/dms_medium.*,
+dms/dms_deep.*, dms/dms_heavy.*, tests/, CMakeLists.txt, Makefile and the
+manual page) is licensed under GPL-2.0-or-later; see COPYING.
+
+Vendored components:
+  - ADFlib, portable Amiga filesystem library, LGPL-2.1-or-later
+    (see COPYING-LGPL2.1 and the ADFlib/ directory for its authors).
+  - xDMS decompression code by Andre Rodrigues de la Rocha, public domain
+    (dms/ directory; u_*.cpp, getbits, tables, maketbl, crc_csum, pfile).
