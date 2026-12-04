@@ -2,7 +2,7 @@
 .\" SPDX-License-Identifier: GPL-2.0-or-later
 .TH UNDISK 1 "Nov 2026"
 .SH NAME
-undisk \- inspect and unpack Amiga disk images (.adf and .dms)
+undisk \- inspect, pack and edit Amiga DD floppy images (.adf and .dms)
 .SH SYNOPSIS
 .B undisk
 .B info
@@ -10,13 +10,89 @@ undisk \- inspect and unpack Amiga disk images (.adf and .dms)
 .br
 .B undisk
 .B list
-.RB [ -c ]
+.RB [ -c ] [ -l | --long ] [ -j | --json ]
 .IR image " [" volnum ]
 .br
 .B undisk
 .B xtract
 .RB [ x ]
 .IR image " [" outdir " [" volnum ]]
+.br
+.B undisk
+.B create
+.IR image
+.RB [ -t " 80..84 ]" [ -l " label ]" [ -f " ofs|ffs ]" [ --force ]
+.br
+.B undisk
+.B format
+.IR image
+.RB [ -t " 80..84 ]" [ -l " label ]" [ -f " ofs|ffs ]" [ --force ]
+.br
+.B undisk
+.B pack
+.IR image " " srcdir
+.RB [ -t " 80..84 ]" [ -l " label ]" [ -f " ofs|ffs ]" [ --force ]
+.br
+.B undisk
+.B mkdir
+.RB [ -p ]
+.IR image " " amiga_dir
+.br
+.B undisk
+.B add
+.RB [ -p ] [ --add ] [ --force ]
+.IR image " " host_path " [" amiga_path ]
+.br
+.B undisk
+.B rm
+.RB [ -r ]
+.IR image " " amiga_path
+.br
+.B undisk
+.B mv
+.RB [ -f ]
+.IR image " " old_amiga_path " " new_amiga_path
+.br
+.B undisk
+.B get
+.IR image " " amiga_path " [" host_path ]
+.br
+.B undisk
+.B cat
+.IR image " " amiga_path
+.br
+.B undisk
+.B label
+.IR image " " new_name
+.br
+.B undisk
+.B comment
+.IR image " " amiga_path " " text
+.br
+.B undisk
+.B protect
+.IR image " " amiga_path " " hsparwed|0x..|none
+.br
+.B undisk
+.B boot
+.IR image " extract|install|zero [" file ]
+.br
+.B undisk
+.B bitmap
+.IR image " [" --free|--used ]
+.br
+.B undisk
+.B fsck
+.IR image
+.br
+.B undisk
+.B repack
+.IR in_image " " out_image
+.RB [ -t " 80..84 ]" [ -l " label ]" [ -f " ofs|ffs ]" [ --force ]
+.br
+.B undisk
+.B defrag
+.IR image
 .br
 .B undisk
 .B dms2adf
@@ -41,7 +117,13 @@ DiskMasher System: floppy tracks stored with per-track compression
 Images in \fIDMS\fR format are decompacted transparently into a
 temporary \fIADF\fR before any operation, so the same commands work
 for both without extra steps.  The temporary file is removed when
-the command completes.
+the command completes.  For write commands the ADF is edited and then
+compressed back to DMS; the original DMS is replaced only after a
+successful recompression.
+
+Write support is limited to DD floppy images: 2 heads, 11 sectors per
+track, 80 to 84 tracks.  HD floppies, HDF hardfiles and partitioned hard
+disks are not written by this tool.
 .SH COMMANDS
 .TP
 .B info \fIimage\fR
@@ -61,6 +143,92 @@ AmigaDOS with \fBFILERead\fR/\fBFileNote\fR) are shown after a
 Extracts every file of the volume into \fIoutdir\fR/\fI<volname>\fR
 (created if needed; default \fIoutdir\fR is the current directory),
 recreating the directory hierarchy.  Prints one line per extracted file.
+.TP
+.B create \fIimage\fR \fR[-t 80..84] [-l label] [-f ofs|ffs (default ofs)] [--force]\fR
+Creates and formats a new DD floppy image.  The geometry is fixed to
+2 heads and 11 sectors/track; \fB-t\fR selects 80-84 tracks (default 80).
+A \fB.dms\fR output name produces a DMS archive.  Existing files are
+not overwritten unless \fB--force\fR is given.
+.TP
+.B format \fIimage\fR \fR[-t 80..84] [-l label] [-f ofs|ffs (default ofs)] [--force]\fR
+Formats an existing ADF or DMS image, or creates it if missing.  A DMS
+image is decompressed to a temporary ADF, formatted, then compressed
+back; the original file is replaced only after a successful recompression.
+Without \fB--force\fR it refuses to overwrite a valid filesystem.  If \fB-t\fR
+differs from the image geometry, \fB--force\fR recreates the image.
+.TP
+.B pack \fIimage\fR \fIsrcdir\fR \fR[-t 80..84] [-l label] [-f ofs|ffs (default ofs)] [--force]\fR
+Creates a DD image from a host directory, copying files and directories
+recursively.  The volume label defaults to the source directory name.
+A \fB.dms\fR output name compresses the resulting ADF.  Empty host
+directories are preserved.
+.TP
+.B mkdir \fR[-p]\fR \fIimage\fR \fIamiga_dir\fR
+Creates an Amiga directory.  With \fB-p\fR, missing parent directories
+are created too.
+.TP
+.B add \fR[-p] [--add] [--force]\fR \fIimage\fR \fIhost_path\fR \fR[amiga_path]\fR
+Adds a host file or directory.  With \fB--add\fR, a host directory is
+merged into an existing Amiga directory; \fB--force\fR replaces an
+existing file or directory.  \fB-p\fR creates missing parents.
+.TP
+.B rm \fR[-r]\fR \fIimage\fR \fIamiga_path\fR
+Removes a file or directory.  A non-empty directory requires \fB-r\fR.
+.TP
+.B mv \fR[-f]\fR \fIimage\fR \fIold_amiga_path\fR \fInew_amiga_path\fR
+Renames or moves an entry.  A destination without a slash stays in the
+source directory.  Existing destinations are replaced only with
+\fB-f\fR.
+.TP
+.B get \fIimage\fR \fIamiga_path\fR \fR[host_path]\fR
+Extracts one file, or one directory and its contents, from the image.
+Without \fIhost_path\fR the entry's name is used; an existing directory
+as \fIhost_path\fR receives the entry inside it.
+.TP
+.B cat \fIimage\fR \fIamiga_path\fR
+Writes one file from the image to standard output.  Alias: \fBtype\fR.
+.TP
+.B label \fIimage\fR \fInew_name\fR
+Changes the volume label (1-30 characters).  Alias: \fBrelabel\fR.
+.TP
+.B comment \fIimage\fR \fIamiga_path\fR \fItext\fR
+Sets the OFS/FFS comment field of a file or directory.
+.TP
+.B protect \fIimage\fR \fIamiga_path\fR \fIhsparwed|0x..|none\fR
+Sets the protection bits.  An 8-character display mask is accepted in
+the Amiga form \fBhsparwed\fR, where \fB-\fR marks a bit as set; for the
+\fBr\fR, \fBw\fR, \fBe\fR and \fBd\fR bits the letter means \fIallowed\fR
+and \fB-\fR means \fIprotected\fR, while for \fBh\fR, \fBs\fR, \fBp\fR
+and \fBa\fR the letter means the attribute is set.  A shorter string sets
+the named bits directly; an unsigned 0x mask is also accepted, and
+\fBnone\fR clears all bits (the default \fB----rwed\fR).
+.TP
+.B boot \fIimage\fR \fBextract\fR \fIfile\fR
+Writes the raw 1024-byte boot block to a host file.
+.br
+.B boot \fIimage\fR \fBinstall\fR \fIfile\fR
+Installs a raw 1024-byte boot block (the first 12 bytes are rebuilt by
+ADFlib; code bytes 12-1023 are copied).
+.br
+.B boot \fIimage\fR \fBzero\fR
+Clears the boot code while preserving the DOS type and root block.
+.TP
+.B bitmap \fIimage\fR \fR[--free|--used]\fR
+Prints free/used/total block counts from the volume bitmap.
+.TP
+.B fsck \fIimage\fR
+Read-only filesystem check: walks the directory tree, opens every file
+and compares the bytes read with the recorded size.  Prints files,
+directories and errors; returns non-zero if errors are found.
+.TP
+.B repack \fIin_image\fR \fIout_image\fR \fR[-t 80..84] [-l label] [-f ofs|ffs (default: source)] [--force]\fR
+Copies a volume into a new DD image, optionally changing geometry,
+filesystem and label.  Comments, protection bits and boot code are
+preserved.  Source and destination DMS images are handled transparently.
+.TP
+.B defrag \fIimage\fR
+Rebuilds the image with the same geometry and filesystem using the
+repack path, replacing the original atomically only if the copy succeeds.
 .TP
 .B dms2adf \fIfile.dms\fR \fI[output.adf]\fR
 Decompacts a DMS archive into a plain ADF image.  By default the output
@@ -117,7 +285,16 @@ Encryption of DMS archives (the rarely used \fIregistered\fR feature) is
 not handled; such images fail with error 16 (ERR_NOPASSWD).
 Hard-disk images (HDF) are recognized by content and their Volumes
 listed; only the volume selected is read.
-Floppy images of 81, 82, 83 and 84 cylinders ("extended tracks",
+.PP
+\fBfsck\fR, \fBrepack\fR and \fBdefrag\fR bypass Amiga read protection
+without changing the source protection bits. Rebuilt images retain
+the original protection masks. Write protection is not bypassed.
+.PP
+\fBx\fR/\fBextract\fR/\fBxtract\fR, \fBget\fR/\fBread\fR and
+\fBcat\fR/\fBtype\fR honor read protection by default. Pass
+\fB--ignore-protection\fR to these commands to read protected files.
+.PP
+Floppy images of 80, 81, 82, 83 and 84 cylinders ("extended tracks",
 \fI924\fR KiB for DD at 84 tracks) are fully supported both in ADF
 (with a small geometry extension to ADFlib's media table) and in DMS;
 classic DMS tools often stopped at track 79.

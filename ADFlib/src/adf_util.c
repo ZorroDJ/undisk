@@ -190,14 +190,14 @@ void adfTime2AmigaTime( struct DateTime  dt,
     }
 
     /* years days before current year downto 1978 */
-    if ( dt.year > 78 ) {
-        dt.year--;
-        while ( dt.year >= 78 ) {
-            if ( adfIsLeap( dt.year ) )
+    if ( dt.year > 1978 ) {
+        int y = dt.year - 1;              /* full years before current year */
+        while ( y >= 1978 ) {
+            if ( adfIsLeap( y ) )
                 *day = *day + 366;
             else
                 *day = *day + 365;
-            dt.year--;
+            y--;
         }
     }
 }

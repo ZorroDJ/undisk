@@ -1,16 +1,43 @@
-# Welcome to undisk: your one stop extraction / adf2dms / dms2adf solution
+# Welcome to undisk: inspect, pack, unpack and edit Amiga DD images
 
-`undisk` - inspect, unpack & convert Amiga disk images, **`.adf` and
-`.dms`**, from one command-line tool.
+`undisk` - inspect, pack, unpack and edit Amiga floppy images, **`.adf`
+and `.dms`**, from one command-line tool.
 
 ```
 undisk info <image>              show image/volume information
-undisk list [-c] <image> [vol#]  list contents (-c: show file comments)
+undisk list [-c] [-l] [-j] <image> [vol#]
+                                 list contents (-c comments, -l long, -j JSON)
 undisk x[tract] <image> [outdir] [vol#]
                                  extract everything into <outdir>/<volname>/
+undisk create <image> [-t 80..84] [-l LABEL] [-f ofs|ffs (default ofs)] [--force]
+                                 create and format a DD image
+undisk format <image> [-t 80..84] [-l LABEL] [-f ofs|ffs (default ofs)] [--force]
+                                 format an existing DD image (ADF or DMS)
+undisk pack <image> <dir> [-t 80..84] [-l LABEL] [-f ofs|ffs (default ofs)] [--force]
+                                 create an image from a host directory
+undisk mkdir [-p] <image> <amiga_dir>
+undisk add [-p] [--add] [--force] <image> <host_path> [amiga_path]
+undisk rm [-r] <image> <amiga_path>
+undisk mv [-f] <image> <old_amiga_path> <new_amiga_path>
+undisk get <image> <amiga_path> [host_path]
+undisk cat <image> <amiga_path>  write a file to stdout
+undisk label <image> <new_name>  change the volume label
+undisk comment <image> <path> <text>
+undisk protect <image> <path> <hsparwed|0x..|none>
+undisk boot <image> extract|install|zero [file]
+undisk bitmap <image> [--free|--used]
+undisk fsck <image>              read-only filesystem check
+undisk repack <in> <out> [-t 80..84] [-l LABEL] [-f ofs|ffs (default: source)] [--force]
+undisk defrag <image>            rebuild the image compactly
 undisk dms2adf <file.dms> [out]  decompact DMS to ADF file
 undisk adf2dms [-r|-q|-m|-d|--heavy1|--heavy2] <f.adf> [out]
 ```
+
+Write commands (`create`, `format`, `pack`, `mkdir`, `add`, `rm`, `mv`)
+only accept **DD floppy images**: 2 heads, 11 sectors/track, 80 to 84
+tracks (880-924 KiB).  HD floppies, HDF hardfiles and partitioned hard
+disks are not written by undisk; read-only inspection still works for
+whatever ADFlib can mount.
 Floppy images with up to **84 cylinders** (tracks 0-83, "extended
 tracks", 924 KiB DD) are supported in both directions - in ADF via a
 small media-table extension to the vendored ADFlib, and in DMS (where
@@ -36,6 +63,69 @@ d         s
 -      992 echo
 
 $ undisk x mydisk.dms out/       # extracts all volumes into out/<volname>/
+```
+
+## Packing and editing DD floppies
+
+The write path only supports DD ADF/DMS images with 80-84 tracks
+(2 heads, 11 sectors).  Packing a host directory creates the image,
+formats it, and copies the tree recursively:
+
+```
+undisk pack mydisk.adf src/ -t 80 -l MyDisk -f ffs
+undisk pack mydisk.dms src/ -t 84 -l MyDisk -f ffs
+undisk mkdir -p mydisk.adf Drawer/Sub
+undisk add mydisk.adf notes.txt Drawer/notes.txt
+undisk mv mydisk.adf Drawer/notes.txt Drawer/readme.txt
+undisk rm -r mydisk.adf Drawer
+undisk cat mydisk.adf Drawer/readme.txt
+undisk get mydisk.adf Drawer/readme.txt readme.txt
+undisk label mydisk.adf NewLabel
+undisk comment mydisk.adf Drawer/readme.txt "release notes"
+undisk protect mydisk.adf Drawer/readme.txt none
+undisk list -l mydisk.adf
+undisk list -j mydisk.adf
+undisk bitmap mydisk.adf
+undisk fsck mydisk.adf
+undisk repack old.adf new.adf -t 84 -l NewLabel -f ffs
+undisk defrag mydisk.adf
+```
+
+DMS images are decompressed to a temporary ADF, edited, then compressed
+back atomically: the original DMS is replaced only if the write and the
+recompression both succeed.  `format` works on ADF and DMS: a DMS image is decompressed to a
+temporary ADF, formatted, then compressed back atomically.
+`format` can change the geometry with
+`--tracks N --force`; without `--force` it refuses to overwrite an
+existing filesystem.
+
+Run the pack/edit round-trip checks with:
+
+```
+python3 tests/pack_roundtrip.py --undisk build/undisk
+```
+
+## Repacking, defrag and fsck
+
+`repack` copies a volume into a new DD image, optionally changing tracks,
+filesystem and label.  File comments, protection bits and the boot code
+are preserved.  `defrag` is a `repack` onto the same image and geometry,
+replacing the original atomically only after the copy succeeds.  `fsck`
+is read-only: it walks directories, opens every file, checks the size
+and reports the number of files, directories and errors.
+
+`fsck`, `repack` and `defrag` bypass Amiga read protection when opening
+files. This does not change the source protection bits; rebuilt images
+retain the original masks. The vendored ADFlib provides an opt-in
+`ADF_FILE_MODE_IGNORE_PROTECTION` read flag; write protection remains enforced.
+
+`x`/`extract`/`xtract`, `get`/`read` and `cat`/`type` respect read protection
+by default. Use `--ignore-protection` to read protected files explicitly:
+
+```
+undisk cat --ignore-protection mydisk.adf Drawer/readme.txt
+undisk get --ignore-protection mydisk.dms Drawer recovered/
+undisk x --ignore-protection mydisk.adf recovered/
 ```
 
 ## Finally the HEAVY1 / HEAVY2 compression
