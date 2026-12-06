@@ -21,8 +21,25 @@ file(GLOB DMS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/dms/*.cpp)
 add_library(undisk_dms STATIC ${DMS_SOURCES})
 target_include_directories(undisk_dms PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/dms)
 
+# --- libipf (native IPF decoder, needed only by ipf2adf) ---
+set(IPFLIB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libipf)
+if(EXISTS ${IPFLIB_DIR}/CMakeLists.txt)
+  add_subdirectory(${IPFLIB_DIR} libipf-build EXCLUDE_FROM_ALL)
+  set(HAVE_LIBIPF 1)
+endif()
+
 # --- the tool ---
-add_executable(undisk src/undisk.c)
+set(UNDISK_SOURCES src/undisk.c)
+if(HAVE_LIBIPF)
+  list(APPEND UNDISK_SOURCES src/ipf2adf/ipf2adf.c src/ipf2adf/ipf2adf_util.c)
+endif()
+add_executable(undisk ${UNDISK_SOURCES})
+if(HAVE_LIBIPF)
+  target_compile_definitions(undisk PRIVATE HAVE_IPF2ADF=1)
+  target_include_directories(undisk PRIVATE ${IPFLIB_DIR})
+  target_link_libraries(undisk PRIVATE ipf)
+  target_include_directories(undisk PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/ipf2adf)
+endif()
 target_include_directories(undisk PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/dms

@@ -30,6 +30,7 @@ undisk fsck <image>              read-only filesystem check
 undisk repack <in> <out> [-t 80..84] [-l LABEL] [-f ofs|ffs (default: source)] [--force]
 undisk defrag <image>            rebuild the image compactly
 undisk dms2adf <file.dms> [out]  decompact DMS to ADF file
+undisk ipf2adf <file.ipf> [out.adf]  extract AmigaDOS sectors to ADF
 undisk adf2dms [-r|-q|-m|-d|--heavy1|--heavy2] <f.adf> [out]
 ```
 
@@ -174,6 +175,28 @@ See `txt/dms-format.txt` for the format and the adaptive-tree details
 
 Some emulators (notably my patched cracker-uae) support extended (>79)
 tracks, and undisk does too.
+
+## IPF to ADF
+
+With the bundled `libipf`, convert an IPF image using:
+
+```
+build/undisk ipf2adf BuggyBoy.ipf BuggyBoy.adf
+```
+
+The converter verifies AmigaDOS header and data checksums, handles sectors
+crossing the track index, and preserves the original sectors including the
+bootblock. Unrecovered sectors are zero-filled. The output retains the input
+cylinder count (up to 84); custom protection tracks cannot be represented in
+a sector-based ADF, so conversion alone does not remove software copy checks.
+Use `-v` for per-sector details and `--force` to replace an existing output.
+
+The regression test requires `disk-analyse` on PATH and checks a full raw
+ADF round-trip, both normally aligned and with tracks rotated across index:
+
+```
+python3 tests/ipf_roundtrip.py --undisk build/undisk
+```
 
 ## Manual
 

@@ -44,6 +44,9 @@ enum img_type { IMG_UNKNOWN, IMG_ADF, IMG_DMS };
 static const char *progname = "undisk";
 
 static void usage(void);
+#ifdef HAVE_IPF2ADF
+int undisk_ipf2adf(int argc, char **argv);
+#endif
 
 static enum img_type sniff_type(const char *path)
 {
@@ -2260,6 +2263,7 @@ static void usage(void)
         "  undisk repack <in_image> <out_image> [-t 80..84] [-l LABEL] [-f ofs|ffs]\n"
         "  undisk defrag <image>           rebuild the image compactly\n"
         "  undisk list [-c] [-l|--long] [-j|--json] <image> [vol#]\n"
+        "  undisk ipf2adf <file.ipf> [out.adf]  extract AmigaDOS sectors to ADF\n"
         "  undisk dms2adf <file.dms> [out]  decompact DMS to ADF\n"
         "  undisk adf2dms [-r|-q|-m|-d|--heavy1|--heavy2] <file.adf> [out]\n"
         "                                   NOCOMP / SIMPLE / QUICK / MEDIUM / DEEP / HEAVY1/2\n\n"
@@ -2506,6 +2510,13 @@ int main(int argc, char *argv[])
             fprintf(stderr, "%s: %s\n", progname, err);
             rc = 1;
         }
+    } else if (!strcmp(cmd, "ipf2adf") && argc >= 2) {
+#ifdef HAVE_IPF2ADF
+        rc = undisk_ipf2adf(argc, argv);
+#else
+        fprintf(stderr, "%s: ipf2adf requires libipf (not compiled in)\n", progname);
+        rc = 1;
+#endif
     } else if (!strcmp(cmd, "dms2adf") && argc >= 3) {
         char *out = dms_to_adf(argv[2], argc > 3 ? argv[3] : NULL);
         if (out) { printf("%s -> %s\n", argv[2], out); free(out); rc = 0; }
