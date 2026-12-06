@@ -5,7 +5,7 @@ and `.dms`**, from one command-line tool.
 
 It supports:
 * greater than 80cyl floppies
-* DMS with any (!) type of compression
+* DMS with any (!) type of compression - **100% HEAVY1/2 compression implemented and open-source!**
 * Conversion of IPF to ADF (of course no protection will work at all, but it's the best way to re-crack classic games, from scratch) - **100% CAPS free, it uses ZorroDJ custom libipf!**
 
 It's a sort of unadf with steroid, with all the features of xdftool
