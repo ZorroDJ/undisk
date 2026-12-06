@@ -249,7 +249,7 @@ txt/           in-depth documentation, written in Italian only
 * **xDMS** - DMS decompression code by Andre Rodrigues de la Rocha
   (**public domain**), as vendored in FS-UAE/WinUAE `archivers/dms`.
 * DMS format credit: the original *DiskMasher System* (DMS).  `undisk`
-  both reads and writes it; the writer is our own implementation.
+  both reads and writes it; the writer is my own open-source implementation.
 
 ## Notes
 
