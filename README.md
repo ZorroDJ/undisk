@@ -3,6 +3,13 @@
 `undisk` - inspect, pack, unpack and edit Amiga floppy images, **`.adf`
 and `.dms`**, from one command-line tool.
 
+It supports:
+* >80cyl floppies
+* DMS with any (!) type of compression
+* Conversion of IPF to ADF (of course no protection will work at all, but it's the best way to re-crack classic games, from scratch) - **100% CAPS free, it uses ZorroDJ custom libipf!**
+
+It's a sort of unadf with steroid, with all the features of xdftool
+
 ```
 undisk info <image>              show image/volume information
 undisk list [-c] [-l] [-j] <image> [vol#]
