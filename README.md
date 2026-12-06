@@ -4,7 +4,7 @@
 and `.dms`**, from one command-line tool.
 
 It supports:
-* >80cyl floppies
+* greater than 80cyl floppies
 * DMS with any (!) type of compression
 * Conversion of IPF to ADF (of course no protection will work at all, but it's the best way to re-crack classic games, from scratch) - **100% CAPS free, it uses ZorroDJ custom libipf!**
 
