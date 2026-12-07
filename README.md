@@ -1,7 +1,7 @@
 # Welcome to undisk: inspect, pack, unpack and edit Amiga DD images
 
 `undisk` - inspect, pack, unpack and edit Amiga floppy images, **`.adf`
-and `.dms`**, from one command-line tool.
+and `.dms`**, from one command-line tool. **Also convert ipf to adf!**
 
 It supports:
 * greater than 80cyl floppies
